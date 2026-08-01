@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>News Sentiment Pipeline</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', Arial, sans-serif; background: #f3f7fc; color: #1b2a3a; }
+  .bar { background: #0f1e3d; color: #fff; padding: 22px 32px; }
+  .kick { color: #e8871e; font-size: 12px; font-weight: 700; letter-spacing: 2px; }
+  .bar h1 { font-size: 26px; margin-top: 4px; }
+  .bar p { color: #aec2dc; font-size: 14px; margin-top: 4px; }
+  .wrap { max-width: 1100px; margin: 26px auto; padding: 0 20px; }
+  .controls { display: flex; gap: 10px; margin-bottom: 22px; flex-wrap: wrap; }
+  input { flex: 1; min-width: 220px; padding: 12px 14px; border: 1px solid #cdd8e6;
+          border-radius: 10px; font-size: 15px; }
+  button { padding: 12px 22px; background: #2f6fb0; color: #fff; border: none;
+           border-radius: 10px; font-size: 15px; font-weight: 600; cursor: pointer; }
+  button:hover { background: #255d95; }
+  .meta { display: flex; gap: 26px; margin-bottom: 18px; color: #6b7a8d; font-size: 14px; }
+  .meta b { color: #0f1e3d; font-size: 18px; display: block; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .card { background: #fff; border: 1px solid #e1e8f0; border-radius: 12px; padding: 16px; }
+  .src { color: #e8871e; font-size: 12px; font-weight: 700; }
+  .title { font-size: 16px; font-weight: 700; color: #0f1e3d; margin: 6px 0; }
+  .card a { color: #2f6fb0; font-size: 13px; text-decoration: none; }
+  .status { padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; font-size: 14px; }
+  .live { background: #eaf4ec; color: #2e7d46; }
+  .err  { background: #fbedeb; color: #b03a2e; }
+  @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <div class="kick">CLOUD COMPUTING CAPSTONE</div>
+    <h1>&#128240; News Sentiment Pipeline</h1>
+    <p>Hosted on AWS S3 &middot; calls our API Gateway &rarr; Lambda &rarr; NewsAPI &rarr; DynamoDB pipeline</p>
+  </div>
+  <div class="wrap">
+    <div class="controls">
+      <input id="topic" placeholder="Enter a topic (bitcoin, tesla, ai...)" value="bitcoin">
+      <button onclick="loadNews()">Fetch news</button>
+    </div>
+    <div id="status"></div>
+    <div id="meta" class="meta"></div>
+    <div id="grid" class="grid"></div>
+  </div>
+
+<script>
+  // The API URL is injected by Terraform at deploy time.
+  const API_URL = "${api_url}";
+
+  async function loadNews() {
+    const topic = document.getElementById('topic').value || 'technology';
+    const status = document.getElementById('status');
+    const meta = document.getElementById('meta');
+    const grid = document.getElementById('grid');
+    status.className = 'status'; status.textContent = 'Loading...';
+    meta.innerHTML = ''; grid.innerHTML = '';
+
+    try {
+      const res = await fetch(API_URL + '?topic=' + encodeURIComponent(topic));
+      if (!res.ok) throw new Error('API returned ' + res.status);
+      const data = await res.json();
+
+      status.className = 'status live';
+      status.textContent = '\u25cf LIVE \u2014 data fetched from the AWS API just now.';
+
+      meta.innerHTML =
+        '<div>Topic<b>' + (data.topic || topic) + '</b></div>' +
+        '<div>Articles<b>' + (data.article_count || 0) + '</b></div>' +
+        '<div>Stored in<b>' + (data.stored_in || 'DynamoDB') + '</b></div>';
+
+      (data.articles || []).forEach(function (a) {
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.innerHTML =
+          '<div class="src">' + (a.source || 'unknown') + ' &middot; ' +
+          ((a.publishedAt || '').slice(0, 10)) + '</div>' +
+          '<div class="title">' + (a.title || '(untitled)') + '</div>' +
+          '<a href="' + (a.url || '#') + '" target="_blank">Read article &#8599;</a>';
+        grid.appendChild(card);
+      });
+      if (!(data.articles || []).length) {
+        grid.innerHTML = '<p>No articles for that topic. Try another.</p>';
+      }
+    } catch (e) {
+      status.className = 'status err';
+      status.textContent = 'Could not reach the API (' + e.message +
+        '). The pipeline runs while our Learner Lab is up.';
+    }
+  }
+
+  // Load once on open.
+  loadNews();
+</script>
+</body>
+</html>
