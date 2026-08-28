@@ -1,55 +1,50 @@
-# Capstone Phase 2 — Public Entry Point + First Real API Call
+# AWS Serverless News Pipeline
 
-Builds on Phase 1. Adds a public API Gateway URL in front of the Lambda, and the
-handler now makes one real call to NewsAPI using a key read from Secrets Manager
-at runtime. The result is transformed before being returned. Region: us-east-1.
+A **fully serverless news pipeline on AWS**, provisioned end-to-end with Terraform.
+A request hits an API, a Lambda fetches live news for a topic, stores it, and returns
+it as JSON — with the API key kept out of the code entirely. Solo project (MSc Cloud
+Computing capstone), built and iterated over several phases.
 
-## What it satisfies
-- Public front door: API Gateway (HTTP API) -> opens in a browser
-- One real external API call: NewsAPI, from inside the handler
-- Key read from Secrets Manager at runtime (nothing hard-coded)
-- Result transformed (trimmed to useful fields + article count) then returned
+## What it does
 
-## Files
-- `main.tf`      - LabRole data source, secret, Lambda, API Gateway
-- `variables.tf` - names + default topic
-- `outputs.tf`   - the public URL, role ARN, secret name
-- `lambda_src/handler.py` - reads secret, calls NewsAPI, transforms result
+Client → API Gateway → Lambda → NewsAPI
+├── Secrets Manager (API key fetched at runtime)
+└── DynamoDB (articles persisted, deduplicated)
+Static dashboard (S3 + CORS) · Streamlit app
 
-## Deploy
-```bash
-terraform init
-terraform plan
-terraform apply        # type yes
-```
+Call the endpoint with `?topic=...`, and the Lambda pulls the NewsAPI key from
+**Secrets Manager at runtime**, fetches the latest articles, stores them in
+**DynamoDB** (keyed on topic + url, so re-fetching overwrites rather than duplicates),
+and returns clean JSON. A static dashboard (S3-hosted, CORS-enabled) and a Streamlit
+app sit on top.
 
-## Set the secret value OUT OF BAND (before calling the URL)
-Get a free key from https://newsapi.org, then:
-```bash
-aws secretsmanager put-secret-value \
-  --secret-id capstone-newsapi-key \
-  --secret-string "YOUR_NEWSAPI_KEY" \
-  --region us-east-1
-```
+## Why it's built this way
+- **Secrets Manager, never hardcoded** — the API key lives only in Secrets Manager and
+  is read at request time; it never touches the repo or the code.
+- **Standard library + boto3 only** — no dependency packaging needed for the Lambda.
+- **Real error handling** — distinct responses for upstream timeout (504) vs. internal
+  errors (500), with the topic echoed back for debuggability.
+- **Idempotent storage** — topic + url as the DynamoDB key means no duplicate rows.
+- **Infrastructure as code** — the whole stack (`main.tf`, `variables.tf`, `outputs.tf`,
+  `website.tf`) stands up or tears down with one Terraform command.
 
-## Call the public URL
-`terraform apply` prints `api_url`. Open it in a browser, or use curl:
-```bash
-curl "https://XXXX.execute-api.us-east-1.amazonaws.com/news"
-curl "https://XXXX.execute-api.us-east-1.amazonaws.com/news?topic=bitcoin"
-```
-You get back JSON with the topic, an article_count, and up to 5 articles.
+## Stack
+Terraform (HCL) · AWS Lambda · API Gateway · Secrets Manager · DynamoDB · S3 (static site + CORS) · Python (stdlib + boto3) · Streamlit
 
-## Deliverables for submission
-1. A screenshot of the URL working (browser or curl) showing the JSON result.
-2. This Terraform + Lambda code.
+## Structure
 
-## Clean up
-```bash
-terraform destroy      # type yes
-```
+lambda_src/ → Lambda handler (fetch → transform → store → return)
+site/ → static S3-hosted dashboard
+streamlit-app/ → Streamlit front-end
+main.tf, variables.tf, outputs.tf, website.tf → Terraform infrastructure
 
-## Notes
-- Learner Lab credentials expire when the lab stops; refresh on InvalidClientTokenId.
-- If you see a 500 with "ResourceNotFound", the secret value was not set yet -
-  run the put-secret-value command above.
+
+## Run it
+1. Store your NewsAPI key in AWS Secrets Manager under the name in `variables.tf` (`capstone-newsapi-key`).
+2. `terraform init` → `terraform apply`
+3. Call the API Gateway endpoint Terraform outputs (optionally `?topic=...`).
+4. `terraform destroy` to tear everything down.
+
+*API keys are never stored in this repo — they live in Secrets Manager and are read at runtime.*
+
+To use it: repo → README.md → pencil (edit) → select all → replace → Commit.
